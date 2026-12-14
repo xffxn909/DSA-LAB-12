@@ -1,0 +1,54 @@
+=== Task 4.4: Additional Checks ===
+
+[Check 1] Clear Scout plan:
+=== Clear Scout Plan ===
+Plans:
+  Engineer: B2 -> Wait -> Wait -> A2
+  Scout:    (empty)
+  Runner:   B3 -> C3 -> D3 -> E3
+  Tick 1 | Cmds[E:Move(B2) S:Empty R:Move(B3)] | Pos[E:B2 S:A4 R:B3 Cart:E3(moving)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 2 | Cmds[E:Wait S:Empty R:Move(C3)] | Pos[E:B2 S:A4 R:C3 Cart:E4(moving)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 3 | Cmds[E:Wait S:Empty R:Move(D3)] | Pos[E:B2 S:A4 R:D3 Cart:E3(moving)] | Gate:Open | Core:Carried | Blocked:none | Result:Running
+  Tick 4 | Cmds[E:Move(A2) S:Empty R:Move(E3)] | Pos[E:A2 S:A4 R:D3 Cart:E4(moving)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 5 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:A4 R:E3 Cart:E4(moving)] | Gate:Closed | Core:Carried | Blocked:none | Result:Delivered
+Final Result: Delivered at tick 5
+Blocked Events:
+  Tick 4 | Runner at D3 | E3 blocked by cart | Move retained
+
+[Check 2] Delay Scout by 1 tick:
+=== Delayed Scout (1 Wait) ===
+Plans:
+  Engineer: B2 -> Wait -> Wait -> A2
+  Scout:    Wait -> B4
+  Runner:   B3 -> C3 -> D3 -> E3
+  Tick 1 | Cmds[E:Move(B2) S:Wait R:Move(B3)] | Pos[E:B2 S:A4 R:B3 Cart:E3(moving)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 2 | Cmds[E:Wait S:Move(B4) R:Move(C3)] | Pos[E:B2 S:B4 R:C3 Cart:E3(frozen)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 3 | Cmds[E:Wait S:Empty R:Move(D3)] | Pos[E:B2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Open | Core:Carried | Blocked:none | Result:Running
+  Tick 4 | Cmds[E:Move(A2) S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 5 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 6 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 7 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 8 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 9 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 10 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 11 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Running
+  Tick 12 | Cmds[E:Empty S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:D3 Cart:E3(frozen)] | Gate:Closed | Core:Carried | Blocked:Runner->E3 (cart) | Result:Failed
+Final Result: Failed at tick 12
+Blocked Events:
+  Tick 4 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 5 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 6 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 7 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 8 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 9 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 10 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 11 | Runner at D3 | E3 blocked by cart | Move retained
+  Tick 12 | Runner at D3 | E3 blocked by cart | Move retained
+
+[Check 3] Append waypoint C2 (wall):
+  Accepted: false | Error: C2 is a wall | Runner commands before/after: 4/4 | Plan intact: B3 -> C3 -> D3 -> E3
+
+[Check 4] Reset and repeat:
+  Run 1: Delivered at tick 4 (9 events)
+  Run 2: Delivered at tick 4 (9 events)
+  Identical sequence and outcome: YES (PASS)

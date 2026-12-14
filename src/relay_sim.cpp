@@ -266,12 +266,12 @@ ReplayResult Simulation::stepTick() {
         } else {
             for (Robot other : order) {
                 if (other != r && posRef(other) == dest) {
-                    blockReason = "occupied by " + robotName(other);
+                    blockReason = robotName(other);
                     break;
                 }
             }
             if (blockReason.empty() && dest == cartPos_) {
-                blockReason = "occupied by cart";
+                blockReason = "cart";
             }
         }
 

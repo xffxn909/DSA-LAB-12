@@ -1,0 +1,30 @@
+=== Task 4.2: Failed Plan (No Engineer Waits) ===
+Plans:
+  Engineer: B2 -> A2
+  Scout:    B4
+  Runner:   B3 -> C3 -> D3 -> E3
+  Tick 1 | Cmds[E:Move(B2) S:Move(B4) R:Move(B3)] | Pos[E:B2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 2 | Cmds[E:Move(A2) S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 3 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 4 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 5 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 6 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 7 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 8 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 9 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 10 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 11 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Running
+  Tick 12 | Cmds[E:Empty S:Empty R:Move(C3)] | Pos[E:A2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Closed | Core:D3 | Blocked:Runner->C3 (closed gate) | Result:Failed
+Final Result: Failed at tick 12
+Blocked Events:
+  Tick 2 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 3 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 4 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 5 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 6 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 7 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 8 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 9 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 10 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 11 | Runner at B3 | C3 blocked by closed gate | Move retained
+  Tick 12 | Runner at B3 | C3 blocked by closed gate | Move retained

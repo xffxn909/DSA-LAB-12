@@ -1,10 +1,22 @@
 #include "relay_sim.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
 namespace {
+
+std::string resultName(relay::ReplayResult r) {
+    switch (r) {
+    case relay::ReplayResult::Running: return "Running";
+    case relay::ReplayResult::Delivered: return "Delivered";
+    case relay::ReplayResult::Failed: return "Failed";
+    }
+    return "Unknown";
+}
 
 std::string formatCmdList(const std::vector<relay::Plans::Command>& cmds) {
     if (cmds.empty()) return "(empty)";
@@ -20,6 +32,70 @@ std::string formatQueueFront(const std::optional<relay::Plans::Command>& front) 
     if (!front.has_value()) return "Empty";
     if (!front->has_value()) return "Wait";
     return "Move(" + relay::cellName(**front) + ")";
+}
+
+void writeTraceFile(const std::string& filename, const std::string& content) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir = fs::path("tests") / "traces";
+    if (!fs::exists(dir, ec)) {
+        fs::create_directories(dir, ec);
+    }
+    std::ofstream out(dir / filename);
+    if (out) {
+        out << content;
+    }
+}
+
+std::string runAndFormatTrace(const std::string& title, const relay::Level& lvl, const relay::Plans& plans) {
+    std::ostringstream oss;
+    oss << "=== " << title << " ===\n";
+    oss << "Plans:\n"
+        << "  Engineer: " << formatCmdList(plans.engineer) << "\n"
+        << "  Scout:    " << formatCmdList(plans.scout) << "\n"
+        << "  Runner:   " << formatCmdList(plans.runner) << "\n";
+
+    relay::Simulation sim(lvl);
+    sim.start(plans);
+    while (sim.result() == relay::ReplayResult::Running) {
+        sim.stepTick();
+        oss << "  " << sim.formatTickSummary() << "\n";
+    }
+    oss << "Final Result: " << resultName(sim.result())
+        << " at tick " << sim.tick() << "\n";
+
+    // Print blocked events if any occurred
+    bool anyBlocked = false;
+    for (const auto& ev : sim.events()) {
+        if (ev.blocked) {
+            if (!anyBlocked) {
+                oss << "Blocked Events:\n";
+                anyBlocked = true;
+            }
+            oss << "  " << ev.line << "\n";
+        }
+    }
+    return oss.str();
+}
+
+relay::Plans buildPlanThroughPlanner(
+    const relay::Level& lvl, int engineerWaits, bool includeScout, int scoutDelayWaits) {
+    relay::Planner planner(lvl);
+    planner.appendRoute(relay::Robot::Engineer, {1, 1}); // B2
+    for (int i = 0; i < engineerWaits; ++i) {
+        planner.appendWait(relay::Robot::Engineer);
+    }
+    planner.appendRoute(relay::Robot::Engineer, {1, 0}); // A2
+
+    if (includeScout) {
+        for (int i = 0; i < scoutDelayWaits; ++i) {
+            planner.appendWait(relay::Robot::Scout);
+        }
+        planner.appendRoute(relay::Robot::Scout, {3, 1}); // B4
+    }
+
+    planner.appendRoute(relay::Robot::Runner, {2, 4}); // B3 -> C3 -> D3 -> E3
+    return planner.plans();
 }
 
 void printPathResult(const std::string& label, const std::optional<std::vector<relay::Cell>>& path) {
@@ -61,7 +137,7 @@ void runTask2Demo() {
     planner.appendWait(relay::Robot::Engineer);
     planner.appendRoute(relay::Robot::Engineer, {1, 0}); // A2
     planner.appendRoute(relay::Robot::Scout, {3, 1});    // B4
-    planner.appendRoute(relay::Robot::Runner, {2, 4});   // E3 (via B3, C3, D3, E3)
+    planner.appendRoute(relay::Robot::Runner, {2, 4});   // E3
 
     const bool badWall = planner.appendRoute(relay::Robot::Runner, {1, 2}); // C2 wall
     std::cout << "Append Runner -> C2 (wall): " << (badWall ? "Accepted" : "Rejected")
@@ -81,7 +157,6 @@ void runTask2Demo() {
               << " | Scout: " << formatQueueFront(sim.nextCommand(relay::Robot::Scout))
               << " | Runner: " << formatQueueFront(sim.nextCommand(relay::Robot::Runner)) << "\n";
 
-    // Demonstrate clearPlan on a single robot without affecting others.
     planner.clearPlan(relay::Robot::Scout);
     std::cout << "After clearPlan(Scout) -> Scout list: " << formatCmdList(planner.plans().scout)
               << " | plannedEnd: " << relay::cellName(planner.plannedEnd(relay::Robot::Scout)) << "\n";
@@ -91,9 +166,7 @@ void runTask2Demo() {
 void runTask3Demo() {
     std::cout << "=== Task 3: Simulation Tick, Events, and Reset ===\n";
     const relay::Level lvl = relay::trainingLevel();
-    relay::Plans broken = relay::trainingPlan();
-    // Use broken plan briefly to demonstrate a blocked move, event log, and reset().
-    broken.engineer = {relay::Cell{1, 1}, relay::Cell{1, 0}};
+    relay::Plans broken = buildPlanThroughPlanner(lvl, 0, true, 0);
 
     relay::Simulation sim(lvl);
     sim.start(broken);
@@ -116,6 +189,107 @@ void runTask3Demo() {
               << " | Events: " << sim.events().size() << "\n";
 }
 
+void runTask4Demo(const std::string& sub = "all") {
+    const relay::Level lvl = relay::trainingLevel();
+
+    // 4.1 Successful plan
+    const relay::Plans successPlan = buildPlanThroughPlanner(lvl, 2, true, 0);
+    const std::string successTrace = runAndFormatTrace("Task 4.1: Successful Plan", lvl, successPlan);
+    writeTraceFile("task4_successful_plan.txt", successTrace);
+
+    // 4.2 Failed plan (both Engineer waits removed)
+    const relay::Plans failedPlan = buildPlanThroughPlanner(lvl, 0, true, 0);
+    const std::string failedTrace = runAndFormatTrace("Task 4.2: Failed Plan (No Engineer Waits)", lvl, failedPlan);
+    writeTraceFile("task4_failed_plan.txt", failedTrace);
+
+    // 4.3 Repaired plan (fewest Engineer waits = 1)
+    const relay::Plans repairedPlan = buildPlanThroughPlanner(lvl, 1, true, 0);
+    const std::string repairedTrace = runAndFormatTrace("Task 4.3: Repaired Plan (1 Engineer Wait)", lvl, repairedPlan);
+    writeTraceFile("task4_repaired_plan.txt", repairedTrace);
+
+    // 4.4 Additional checks
+    std::ostringstream checksOss;
+    checksOss << "=== Task 4.4: Additional Checks ===\n\n";
+
+    // Check 1: Clear the Scout plan
+    const relay::Plans noScoutPlan = buildPlanThroughPlanner(lvl, 2, false, 0);
+    checksOss << "[Check 1] Clear Scout plan:\n"
+              << runAndFormatTrace("Clear Scout Plan", lvl, noScoutPlan) << "\n";
+
+    // Check 2: Delay Scout by one tick
+    const relay::Plans delayedScoutPlan = buildPlanThroughPlanner(lvl, 2, true, 1);
+    checksOss << "[Check 2] Delay Scout by 1 tick:\n"
+              << runAndFormatTrace("Delayed Scout (1 Wait)", lvl, delayedScoutPlan) << "\n";
+
+    // Check 3: Append waypoint C2 (wall)
+    relay::Planner planner(lvl);
+    planner.appendRoute(relay::Robot::Engineer, {1, 1});
+    planner.appendWait(relay::Robot::Engineer);
+    planner.appendWait(relay::Robot::Engineer);
+    planner.appendRoute(relay::Robot::Engineer, {1, 0});
+    planner.appendRoute(relay::Robot::Scout, {3, 1});
+    planner.appendRoute(relay::Robot::Runner, {2, 4});
+    const std::size_t beforeCount = planner.plans().runner.size();
+    const bool accepted = planner.appendRoute(relay::Robot::Runner, {1, 2}); // C2
+    const std::size_t afterCount = planner.plans().runner.size();
+    checksOss << "[Check 3] Append waypoint C2 (wall):\n"
+              << "  Accepted: " << (accepted ? "true" : "false")
+              << " | Error: " << planner.lastError()
+              << " | Runner commands before/after: " << beforeCount << "/" << afterCount
+              << " | Plan intact: " << formatCmdList(planner.plans().runner) << "\n\n";
+
+    // Check 4: Reset and repeat
+    relay::Simulation sim(lvl);
+    sim.start(successPlan);
+    while (sim.result() == relay::ReplayResult::Running) {
+        sim.stepTick();
+    }
+    const auto eventsRun1 = sim.events();
+    const auto resultRun1 = sim.result();
+    const int tickRun1 = sim.tick();
+
+    sim.reset();
+    sim.start(successPlan);
+    while (sim.result() == relay::ReplayResult::Running) {
+        sim.stepTick();
+    }
+    const auto eventsRun2 = sim.events();
+    const auto resultRun2 = sim.result();
+    const int tickRun2 = sim.tick();
+
+    bool identical = (resultRun1 == resultRun2) && (tickRun1 == tickRun2) &&
+                     (eventsRun1.size() == eventsRun2.size());
+    if (identical) {
+        for (std::size_t i = 0; i < eventsRun1.size(); ++i) {
+            if (eventsRun1[i].line != eventsRun2[i].line) {
+                identical = false;
+                break;
+            }
+        }
+    }
+    checksOss << "[Check 4] Reset and repeat:\n"
+              << "  Run 1: " << resultName(resultRun1) << " at tick " << tickRun1
+              << " (" << eventsRun1.size() << " events)\n"
+              << "  Run 2: " << resultName(resultRun2) << " at tick " << tickRun2
+              << " (" << eventsRun2.size() << " events)\n"
+              << "  Identical sequence and outcome: " << (identical ? "YES (PASS)" : "NO (FAIL)") << "\n";
+
+    const std::string checksText = checksOss.str();
+    writeTraceFile("task4_additional_checks.txt", checksText);
+
+    if (sub == "4a") {
+        std::cout << successTrace;
+    } else if (sub == "4b") {
+        std::cout << failedTrace;
+    } else if (sub == "4c") {
+        std::cout << repairedTrace;
+    } else if (sub == "4d") {
+        std::cout << checksText;
+    } else {
+        std::cout << successTrace << "\n" << failedTrace << "\n" << repairedTrace << "\n" << checksText;
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -126,12 +300,18 @@ int main(int argc, char** argv) {
         runTask2Demo();
     } else if (mode == "task3") {
         runTask3Demo();
+    } else if (mode == "task4") {
+        runTask4Demo("all");
+    } else if (mode == "task4a" || mode == "task4b" || mode == "task4c" || mode == "task4d") {
+        runTask4Demo(mode.substr(4));
     } else {
         runTask1Demo();
         std::cout << "\n";
         runTask2Demo();
         std::cout << "\n";
         runTask3Demo();
+        std::cout << "\n";
+        runTask4Demo("all");
     }
     return 0;
 }
