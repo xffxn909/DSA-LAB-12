@@ -1,0 +1,14 @@
+build/
+build-core/
+out/
+.vs/
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.sln
+*.vcxproj*
+*.dir/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
