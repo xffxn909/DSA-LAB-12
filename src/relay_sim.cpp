@@ -448,7 +448,7 @@ void Simulation::updateGateState() { gateOpen_ = (engineerPos_ == initialLevel_.
 // Carves a 7x7 maze with iterative DFS using an explicit stack and the caller's RNG.
 // Rooms occupy the 9 odd-row/odd-col coordinates; outer border stays walls.
 Level carveMaze7x7(std::mt19937& rng, MazeStats* stats) {
-    Level level;
+    Level level{};
     level.terrain.assign(7, std::string(7, '#'));
 
     bool visited[7][7] = {};
@@ -534,10 +534,11 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
     };
 
     while (attempts < kMaxAttempts) {
+        // Carving a maze is one attempt, even if it is rejected before placement.
+        ++attempts;
         MazeStats stats{};
         Level level = carveMaze7x7(rng, &stats);
         if (stats.visitedRooms != 9 || stats.carvedPassages != 8 || stats.reachableFloor != 17) {
-            ++attempts;
             continue;
         }
 
@@ -558,7 +559,6 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
 
         if (maxDist < 5) {
             // Need at least 5 steps from start to parking so removing parking leaves >= 4 moves.
-            ++attempts;
             continue;
         }
 
@@ -576,7 +576,6 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
 
         const int L = static_cast<int>(runnerRoute.size()) - 1;
         if (L < 4) {
-            ++attempts;
             continue;
         }
 
@@ -589,7 +588,6 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
         // Confirm core is unreachable with the gate closed and collect off-route reachable tiles.
         const BfsResult closedGateBfs = runBfs(level, runnerStart, level.gate);
         if (closedGateBfs.distance[level.core.row][level.core.col] != -1) {
-            ++attempts;
             continue;
         }
 
@@ -604,15 +602,15 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
 
         const std::vector<SupportPlacement> placements = supportPlacements(reachable, runnerRoute);
         if (placements.empty()) {
-            ++attempts;
             continue;
         }
 
-        bool triedAnyReplay = false;
         for (const SupportPlacement& p : placements) {
             if (attempts >= kMaxAttempts) {
                 break;
             }
+            // Every candidate placement consumes budget, including invalid routes.
+            ++attempts;
 
             const auto engRoute = findPath(level, p.engineer, p.plate, level.gate);
             if (!engRoute.has_value()) {
@@ -623,7 +621,10 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
                 continue;
             }
 
-            triedAnyReplay = true;
+            if (attempts >= kMaxAttempts) {
+                break;
+            }
+            // Replay validation is a separate attempt from choosing a placement.
             ++attempts;
 
             level.engineer = p.engineer;
@@ -677,11 +678,7 @@ std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
             }
         }
 
-        if (!triedAnyReplay && attempts < kMaxAttempts) {
-            ++attempts;
-        }
     }
-
     out.attempt = 0;
     out.totalAttempts = attempts;
     out.failureMessage = "Generation failed: exhausted " + std::to_string(kMaxAttempts) +
