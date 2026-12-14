@@ -1,0 +1,20 @@
+name: Core engine build
+
+on:
+  push:
+    branches: [Affan]
+  pull_request:
+    branches: [main, Sibghatullah]
+
+jobs:
+  build-core:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure core targets
+        run: cmake -S . -B build-core -DRELAY_BUILD_WINDOW=OFF -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build core targets
+        run: cmake --build build-core --config Debug --parallel
