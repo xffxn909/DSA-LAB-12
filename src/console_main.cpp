@@ -88,6 +88,34 @@ void runTask2Demo() {
     std::cout << "Runner list preserved: " << formatCmdList(planner.plans().runner) << "\n";
 }
 
+void runTask3Demo() {
+    std::cout << "=== Task 3: Simulation Tick, Events, and Reset ===\n";
+    const relay::Level lvl = relay::trainingLevel();
+    relay::Plans broken = relay::trainingPlan();
+    // Use broken plan briefly to demonstrate a blocked move, event log, and reset().
+    broken.engineer = {relay::Cell{1, 1}, relay::Cell{1, 0}};
+
+    relay::Simulation sim(lvl);
+    sim.start(broken);
+    std::cout << "Running broken Engineer plan (no waits) for 3 ticks:\n";
+    for (int i = 0; i < 3; ++i) {
+        sim.stepTick();
+        std::cout << "  " << sim.formatTickSummary() << "\n";
+    }
+    std::cout << "Events recorded:\n";
+    for (const auto& ev : sim.events()) {
+        std::cout << "  " << ev.line << "\n";
+    }
+    sim.reset();
+    std::cout << "After reset() -> Tick: " << sim.tick()
+              << " | Eng: " << relay::cellName(sim.position(relay::Robot::Engineer))
+              << " | Scout: " << relay::cellName(sim.position(relay::Robot::Scout))
+              << " | Runner: " << relay::cellName(sim.position(relay::Robot::Runner))
+              << " | Cart: " << relay::cellName(sim.cartPosition())
+              << " | Gate: " << (sim.gateOpen() ? "Open" : "Closed")
+              << " | Events: " << sim.events().size() << "\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -96,10 +124,14 @@ int main(int argc, char** argv) {
         runTask1Demo();
     } else if (mode == "task2") {
         runTask2Demo();
+    } else if (mode == "task3") {
+        runTask3Demo();
     } else {
         runTask1Demo();
         std::cout << "\n";
         runTask2Demo();
+        std::cout << "\n";
+        runTask3Demo();
     }
     return 0;
 }

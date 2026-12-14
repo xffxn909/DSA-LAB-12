@@ -209,7 +209,172 @@ void Simulation::start(const Plans& plans) {
     }
 }
 
-ReplayResult Simulation::stepTick() { return result_; }
+ReplayResult Simulation::stepTick() {
+    if (result_ != ReplayResult::Running) {
+        return result_;
+    }
+
+    ++tick_;
+    const std::size_t tickEventStart = events_.size();
+
+    auto formatCmdBrief = [](const std::optional<Plans::Command>& cmd) -> std::string {
+        if (!cmd.has_value()) return "Empty";
+        if (!cmd->has_value()) return "Wait";
+        return "Move(" + cellName(**cmd) + ")";
+    };
+
+    const std::string preFronts =
+        "E:" + formatCmdBrief(nextCommand(Robot::Engineer)) +
+        " S:" + formatCmdBrief(nextCommand(Robot::Scout)) +
+        " R:" + formatCmdBrief(nextCommand(Robot::Runner));
+
+    const Robot order[3] = {Robot::Engineer, Robot::Scout, Robot::Runner};
+    for (Robot r : order) {
+        std::queue<Plans::Command>& q = queueFor(r);
+        if (q.empty()) {
+            continue;
+        }
+
+        const Cell from = posRef(r);
+        const Plans::Command cmd = q.front();
+
+        if (!cmd.has_value()) {
+            // Wait consumes one tick and leaves the robot in place.
+            q.pop();
+            Event ev;
+            ev.tick = tick_;
+            ev.robot = r;
+            ev.from = from;
+            ev.attempted = from;
+            ev.blocked = false;
+            ev.line = "Tick " + std::to_string(tick_) + " | " + robotName(r) +
+                      " at " + cellName(from) + " | Wait";
+            events_.push_back(std::move(ev));
+            continue;
+        }
+
+        const Cell dest = *cmd;
+        std::string blockReason;
+
+        if (!inBounds(initialLevel_, dest)) {
+            blockReason = "out of bounds";
+        } else if (isWall(initialLevel_, dest)) {
+            blockReason = "wall";
+        } else if (dest == initialLevel_.gate && !gateOpen_) {
+            // Blocking applies only on entry; a robot inside a closed gate may leave.
+            blockReason = "closed gate";
+        } else {
+            for (Robot other : order) {
+                if (other != r && posRef(other) == dest) {
+                    blockReason = "occupied by " + robotName(other);
+                    break;
+                }
+            }
+            if (blockReason.empty() && dest == cartPos_) {
+                blockReason = "occupied by cart";
+            }
+        }
+
+        if (!blockReason.empty()) {
+            // Blocked move: retain at the front of the queue for retry.
+            Event ev;
+            ev.tick = tick_;
+            ev.robot = r;
+            ev.from = from;
+            ev.attempted = dest;
+            ev.blocked = true;
+            ev.reason = blockReason;
+            ev.line = "Tick " + std::to_string(tick_) + " | " + robotName(r) +
+                      " at " + cellName(from) + " | " + cellName(dest) +
+                      " blocked by " + blockReason + " | Move retained";
+            events_.push_back(std::move(ev));
+            continue;
+        }
+
+        // Legal move: pop from queue, update position, and apply tile effects immediately.
+        q.pop();
+        posRef(r) = dest;
+        std::string note;
+
+        if (r == Robot::Engineer) {
+            const bool wasOpen = gateOpen_;
+            updateGateState();
+            if (!wasOpen && gateOpen_) note = " (opened gate)";
+            else if (wasOpen && !gateOpen_) note = " (closed gate)";
+        } else if (r == Robot::Scout) {
+            if (scoutPos_ == initialLevel_.switchTile && !cartFrozen_) {
+                cartFrozen_ = true;
+                note = " (froze cart at " + cellName(cartPos_) + ")";
+            }
+        } else if (r == Robot::Runner) {
+            if (runnerPos_ == initialLevel_.core && !carryingCore_) {
+                carryingCore_ = true;
+                note = " (collected core)";
+            }
+            if (runnerPos_ == initialLevel_.exit && carryingCore_) {
+                result_ = ReplayResult::Delivered;
+                note = " (delivered core - WIN)";
+            }
+        }
+
+        Event ev;
+        ev.tick = tick_;
+        ev.robot = r;
+        ev.from = from;
+        ev.attempted = dest;
+        ev.blocked = false;
+        ev.line = "Tick " + std::to_string(tick_) + " | " + robotName(r) +
+                  " moved " + cellName(from) + " -> " + cellName(dest) + note;
+        events_.push_back(std::move(ev));
+
+        if (result_ == ReplayResult::Delivered) {
+            break;
+        }
+    }
+
+    // Moving cart alternates between parking tile and exit if unfrozen and mission still running.
+    if (result_ == ReplayResult::Running && !cartFrozen_) {
+        const Cell otherEndpoint =
+            (cartPos_ == initialLevel_.cartParking) ? initialLevel_.exit : initialLevel_.cartParking;
+        if (!isOccupiedByActor(otherEndpoint, std::nullopt)) {
+            cartPos_ = otherEndpoint;
+        }
+    }
+
+    if (result_ == ReplayResult::Running && tick_ >= tickLimit) {
+        result_ = ReplayResult::Failed;
+    }
+
+    // Record concise per-tick summary line for console trace output.
+    std::string resultStr = "Running";
+    if (result_ == ReplayResult::Delivered) resultStr = "Delivered";
+    else if (result_ == ReplayResult::Failed) resultStr = "Failed";
+
+    std::string blockedSummary;
+    for (std::size_t i = tickEventStart; i < events_.size(); ++i) {
+        if (events_[i].blocked) {
+            if (!blockedSummary.empty()) blockedSummary += "; ";
+            blockedSummary += robotName(events_[i].robot) + "->" +
+                              cellName(events_[i].attempted) + " (" + events_[i].reason + ")";
+        }
+    }
+    if (blockedSummary.empty()) blockedSummary = "none";
+
+    std::ostringstream oss;
+    oss << "Tick " << tick_
+        << " | Cmds[" << preFronts << "]"
+        << " | Pos[E:" << cellName(engineerPos_)
+        << " S:" << cellName(scoutPos_)
+        << " R:" << cellName(runnerPos_)
+        << " Cart:" << cellName(cartPos_) << (cartFrozen_ ? "(frozen)" : "(moving)") << "]"
+        << " | Gate:" << (gateOpen_ ? "Open" : "Closed")
+        << " | Core:" << (carryingCore_ ? "Carried" : cellName(initialLevel_.core))
+        << " | Blocked:" << blockedSummary
+        << " | Result:" << resultStr;
+    tickLogs_.push_back(oss.str());
+
+    return result_;
+}
 void Simulation::reset() {
     tick_ = 0;
     engineerPos_ = initialLevel_.engineer;
@@ -241,7 +406,12 @@ std::optional<Plans::Command> Simulation::nextCommand(Robot robot) const {
     }
     return q.front();
 }
-std::string Simulation::formatTickSummary() const { return ""; }
+std::string Simulation::formatTickSummary() const {
+    if (tickLogs_.empty()) {
+        return "Tick 0 | Initial state";
+    }
+    return tickLogs_.back();
+}
 std::queue<Plans::Command>& Simulation::queueFor(Robot robot) {
     switch (robot) {
     case Robot::Engineer: return engineerQueue_;
@@ -266,7 +436,12 @@ Cell& Simulation::posRef(Robot robot) {
     }
     return runnerPos_;
 }
-bool Simulation::isOccupiedByActor(Cell, std::optional<Robot>) const { return false; }
+bool Simulation::isOccupiedByActor(Cell target, std::optional<Robot> movingRobot) const {
+    if ((!movingRobot || *movingRobot != Robot::Engineer) && engineerPos_ == target) return true;
+    if ((!movingRobot || *movingRobot != Robot::Scout) && scoutPos_ == target) return true;
+    if ((!movingRobot || *movingRobot != Robot::Runner) && runnerPos_ == target) return true;
+    return false;
+}
 void Simulation::updateGateState() { gateOpen_ = (engineerPos_ == initialLevel_.plate); }
 
 Level carveMaze7x7(std::mt19937&, MazeStats*) { return {}; }
