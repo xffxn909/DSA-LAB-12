@@ -290,10 +290,33 @@ void runTask4Demo(const std::string& sub = "all") {
     }
 }
 
+void runTask5Demo(unsigned int seed = 20261207u) {
+    std::cout << "=== Task 5: Seeded 7x7 Maze (Iterative DFS) ===\n";
+    std::mt19937 rng(seed);
+    relay::MazeStats stats{};
+    const relay::Level maze = relay::carveMaze7x7(rng, &stats);
+
+    std::cout << "Seed: " << seed << "\n";
+    std::cout << "   A B C D E F G\n";
+    for (int r = 0; r < 7; ++r) {
+        std::cout << " " << (r + 1) << " ";
+        for (int c = 0; c < 7; ++c) {
+            std::cout << maze.terrain[r][c] << (c + 1 < 7 ? ' ' : '\n');
+        }
+    }
+    std::cout << "Visited rooms (required 9):            " << stats.visitedRooms << "\n";
+    std::cout << "Carved passages (required 8):          " << stats.carvedPassages << "\n";
+    std::cout << "BFS-reachable floor tiles (required 17): " << stats.reachableFloor << "\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     const std::string mode = (argc > 1) ? argv[1] : "all";
+    unsigned int seed = 20261207u;
+    if (argc > 2) {
+        seed = static_cast<unsigned int>(std::stoul(argv[2]));
+    }
     if (mode == "task1") {
         runTask1Demo();
     } else if (mode == "task2") {
@@ -304,6 +327,8 @@ int main(int argc, char** argv) {
         runTask4Demo("all");
     } else if (mode == "task4a" || mode == "task4b" || mode == "task4c" || mode == "task4d") {
         runTask4Demo(mode.substr(4));
+    } else if (mode == "task5") {
+        runTask5Demo(seed);
     } else {
         runTask1Demo();
         std::cout << "\n";
@@ -312,6 +337,8 @@ int main(int argc, char** argv) {
         runTask3Demo();
         std::cout << "\n";
         runTask4Demo("all");
+        std::cout << "\n";
+        runTask5Demo(seed);
     }
     return 0;
 }

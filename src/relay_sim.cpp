@@ -444,7 +444,71 @@ bool Simulation::isOccupiedByActor(Cell target, std::optional<Robot> movingRobot
 }
 void Simulation::updateGateState() { gateOpen_ = (engineerPos_ == initialLevel_.plate); }
 
-Level carveMaze7x7(std::mt19937&, MazeStats*) { return {}; }
+// Carves a 7x7 maze with iterative DFS using an explicit stack and the caller's RNG.
+// Rooms occupy the 9 odd-row/odd-col coordinates; outer border stays walls.
+Level carveMaze7x7(std::mt19937& rng, MazeStats* stats) {
+    Level level;
+    level.terrain.assign(7, std::string(7, '#'));
+
+    bool visited[7][7] = {};
+    std::vector<Cell> stack;
+
+    const Cell startRoom{1, 1};
+    level.terrain[startRoom.row][startRoom.col] = '.';
+    visited[startRoom.row][startRoom.col] = true;
+    stack.push_back(startRoom);
+
+    int visitedRooms = 1;
+    int carvedPassages = 0;
+
+    // Cardinal offsets two tiles away (up, right, down, left).
+    constexpr int dRow[4] = {-2, 0, 2, 0};
+    constexpr int dCol[4] = {0, 2, 0, -2};
+
+    while (!stack.empty()) {
+        const Cell curr = stack.back();
+        std::vector<Cell> candidates;
+
+        for (int dir = 0; dir < 4; ++dir) {
+            const int nr = curr.row + dRow[dir];
+            const int nc = curr.col + dCol[dir];
+            if (nr >= 1 && nr <= 5 && nc >= 1 && nc <= 5 && !visited[nr][nc]) {
+                candidates.push_back(Cell{nr, nc});
+            }
+        }
+
+        if (!candidates.empty()) {
+            // Use rng() % candidates.size() so sequence is standard-library-independent.
+            const Cell next = candidates[rng() % candidates.size()];
+            const Cell wall{(curr.row + next.row) / 2, (curr.col + next.col) / 2};
+            level.terrain[wall.row][wall.col] = '.';
+            level.terrain[next.row][next.col] = '.';
+            visited[next.row][next.col] = true;
+            ++visitedRooms;
+            ++carvedPassages;
+            stack.push_back(next);
+        } else {
+            stack.pop_back();
+        }
+    }
+
+    if (stats != nullptr) {
+        const BfsResult bfs = runBfs(level, startRoom);
+        int reachable = 0;
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < 7; ++c) {
+                if (bfs.distance[r][c] != -1) {
+                    ++reachable;
+                }
+            }
+        }
+        stats->visitedRooms = visitedRooms;
+        stats->carvedPassages = carvedPassages;
+        stats->reachableFloor = reachable;
+    }
+
+    return level;
+}
 std::optional<Level> generateLevel(unsigned int, GenerationReport&) { return std::nullopt; }
 void setForceReject(bool) {}
 
