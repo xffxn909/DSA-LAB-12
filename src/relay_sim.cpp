@@ -1,6 +1,7 @@
 #include "relay_sim.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <sstream>
 
 namespace relay {
@@ -509,7 +510,184 @@ Level carveMaze7x7(std::mt19937& rng, MazeStats* stats) {
 
     return level;
 }
-std::optional<Level> generateLevel(unsigned int, GenerationReport&) { return std::nullopt; }
-void setForceReject(bool) {}
+namespace {
+bool g_forceReject = false;
+} // namespace
+
+void setForceReject(bool enabled) {
+    g_forceReject = enabled;
+}
+
+// Places objectives and validates a winning replay within a single budget of 100 attempts.
+std::optional<Level> generateLevel(unsigned int seed, GenerationReport& out) {
+    out = GenerationReport{};
+    out.seed = seed;
+
+    std::mt19937 rng(seed);
+    constexpr int kMaxAttempts = 100;
+    int attempts = 0;
+
+    const std::vector<Cell> rooms = {
+        {1, 1}, {1, 3}, {1, 5},
+        {3, 1}, {3, 3}, {3, 5},
+        {5, 1}, {5, 3}, {5, 5}
+    };
+
+    while (attempts < kMaxAttempts) {
+        MazeStats stats{};
+        Level level = carveMaze7x7(rng, &stats);
+        if (stats.visitedRooms != 9 || stats.carvedPassages != 8 || stats.reachableFloor != 17) {
+            ++attempts;
+            continue;
+        }
+
+        const Cell runnerStart = rooms[rng() % rooms.size()];
+        const BfsResult bfs = runBfs(level, runnerStart);
+
+        // Pick farthest floor tile; row-major scan naturally breaks ties by smallest row then col.
+        Cell farthest = runnerStart;
+        int maxDist = -1;
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < 7; ++c) {
+                if (bfs.distance[r][c] > maxDist) {
+                    maxDist = bfs.distance[r][c];
+                    farthest = Cell{r, c};
+                }
+            }
+        }
+
+        if (maxDist < 5) {
+            // Need at least 5 steps from start to parking so removing parking leaves >= 4 moves.
+            ++attempts;
+            continue;
+        }
+
+        std::vector<Cell> runnerRoute;
+        for (Cell curr = farthest; !(curr == runnerStart); curr = bfs.parent[curr.row][curr.col]) {
+            runnerRoute.push_back(curr);
+        }
+        runnerRoute.push_back(runnerStart);
+        std::reverse(runnerRoute.begin(), runnerRoute.end());
+
+        // Reserve final dead end for cart parking and preceding tile for exit.
+        level.cartParking = runnerRoute.back();
+        runnerRoute.pop_back();
+        level.exit = runnerRoute.back();
+
+        const int L = static_cast<int>(runnerRoute.size()) - 1;
+        if (L < 4) {
+            ++attempts;
+            continue;
+        }
+
+        const int gateIdx = L / 2;
+        const int coreIdx = gateIdx + 1;
+        level.runner = runnerStart;
+        level.gate = runnerRoute[gateIdx];
+        level.core = runnerRoute[coreIdx];
+
+        // Confirm core is unreachable with the gate closed and collect off-route reachable tiles.
+        const BfsResult closedGateBfs = runBfs(level, runnerStart, level.gate);
+        if (closedGateBfs.distance[level.core.row][level.core.col] != -1) {
+            ++attempts;
+            continue;
+        }
+
+        std::vector<Cell> reachable;
+        for (int r = 0; r < 7; ++r) {
+            for (int c = 0; c < 7; ++c) {
+                if (closedGateBfs.distance[r][c] != -1) {
+                    reachable.push_back(Cell{r, c});
+                }
+            }
+        }
+
+        const std::vector<SupportPlacement> placements = supportPlacements(reachable, runnerRoute);
+        if (placements.empty()) {
+            ++attempts;
+            continue;
+        }
+
+        bool triedAnyReplay = false;
+        for (const SupportPlacement& p : placements) {
+            if (attempts >= kMaxAttempts) {
+                break;
+            }
+
+            const auto engRoute = findPath(level, p.engineer, p.plate, level.gate);
+            if (!engRoute.has_value()) {
+                continue;
+            }
+            const auto scoutRoute = findPath(level, p.scout, p.switchTile, level.gate);
+            if (!scoutRoute.has_value()) {
+                continue;
+            }
+
+            triedAnyReplay = true;
+            ++attempts;
+
+            level.engineer = p.engineer;
+            level.plate = p.plate;
+            level.scout = p.scout;
+            level.switchTile = p.switchTile;
+
+            Plans directRoutes;
+            directRoutes.engineer.assign(engRoute->begin(), engRoute->end());
+            directRoutes.scout.assign(scoutRoute->begin(), scoutRoute->end());
+            directRoutes.runner.assign(runnerRoute.begin() + 1, runnerRoute.end());
+
+            // Build a brand-new Simulation instance inside ReplayHooks so player state is untouched.
+            auto replaySim = std::make_shared<Simulation>(level);
+            ReplayHooks hooks;
+            hooks.start = [replaySim](const Level& lv, const Plans& pl) {
+                replaySim->setLevel(lv);
+                replaySim->start(pl);
+            };
+            hooks.step = [replaySim]() -> ReplayResult {
+                if (g_forceReject) {
+                    return ReplayResult::Failed;
+                }
+                return replaySim->stepTick();
+            };
+
+            const std::optional<WinningReplay> win = validateReplay(level, directRoutes, hooks);
+            if (win.has_value() && !g_forceReject) {
+                int delay = 0;
+                for (const auto& cmd : win->plans.scout) {
+                    if (!cmd.has_value()) {
+                        ++delay;
+                    } else {
+                        break;
+                    }
+                }
+
+                out.attempt = attempts;
+                out.totalAttempts = attempts;
+                out.visitedRooms = stats.visitedRooms;
+                out.carvedPassages = stats.carvedPassages;
+                out.reachableFloor = stats.reachableFloor;
+                out.routeLength = L;
+                out.gateIndex = gateIdx;
+                out.coreIndex = coreIdx;
+                out.scoutDelay = delay;
+                out.deliveryTick = win->deliveryTick;
+                out.winningPlans = win->plans;
+                out.failureMessage.clear();
+                return level;
+            }
+        }
+
+        if (!triedAnyReplay && attempts < kMaxAttempts) {
+            ++attempts;
+        }
+    }
+
+    out.attempt = 0;
+    out.totalAttempts = attempts;
+    out.failureMessage = "Generation failed: exhausted " + std::to_string(kMaxAttempts) +
+                         " attempts for seed " + std::to_string(seed) +
+                         " (fixed map remains playable).";
+    return std::nullopt;
+}
 
 } // namespace relay

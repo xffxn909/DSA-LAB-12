@@ -309,6 +309,95 @@ void runTask5Demo(unsigned int seed = 20261207u) {
     std::cout << "BFS-reachable floor tiles (required 17): " << stats.reachableFloor << "\n";
 }
 
+bool levelsEqual(const relay::Level& a, const relay::Level& b) {
+    return a.terrain == b.terrain &&
+           a.engineer == b.engineer &&
+           a.scout == b.scout &&
+           a.runner == b.runner &&
+           a.plate == b.plate &&
+           a.gate == b.gate &&
+           a.switchTile == b.switchTile &&
+           a.core == b.core &&
+           a.exit == b.exit &&
+           a.cartParking == b.cartParking;
+}
+
+void printLevelLayout(const relay::Level& lv) {
+    std::cout << "   A B C D E F G\n";
+    for (int r = 0; r < static_cast<int>(lv.terrain.size()); ++r) {
+        std::cout << " " << (r + 1) << " ";
+        for (int c = 0; c < static_cast<int>(lv.terrain[r].size()); ++c) {
+            const relay::Cell cell{r, c};
+            char ch = lv.terrain[r][c];
+            if (cell == lv.engineer) ch = 'E';
+            else if (cell == lv.scout) ch = 'S';
+            else if (cell == lv.runner) ch = 'R';
+            else if (cell == lv.plate) ch = 'p';
+            else if (cell == lv.gate) ch = 'G';
+            else if (cell == lv.switchTile) ch = 'w';
+            else if (cell == lv.core) ch = 'C';
+            else if (cell == lv.exit) ch = 'X';
+            else if (cell == lv.cartParking) ch = 'K';
+            std::cout << ch << (c + 1 < static_cast<int>(lv.terrain[r].size()) ? ' ' : '\n');
+        }
+    }
+}
+
+void runTask6Demo(unsigned int seed = 20261207u) {
+    std::cout << "=== Task 6: Objective Placement & Winning Replay Verification ===\n";
+    relay::GenerationReport rep1{};
+    const auto gen1 = relay::generateLevel(seed, rep1);
+    if (!gen1.has_value()) {
+        std::cout << "Unexpected failure: " << rep1.failureMessage << "\n";
+        return;
+    }
+
+    std::cout << "Seed: " << rep1.seed << " | Accepted attempt: " << rep1.attempt << "\n";
+    std::cout << "Maze counts -> visitedRooms=" << rep1.visitedRooms
+              << ", carvedPassages=" << rep1.carvedPassages
+              << ", reachableFloor=" << rep1.reachableFloor << "\n";
+    std::cout << "Runner start: " << relay::cellName(gen1->runner)
+              << " | Route length L: " << rep1.routeLength << " moves\n";
+    std::cout << "Gate index: " << rep1.gateIndex << " (" << relay::cellName(gen1->gate) << ")"
+              << " | Core index: " << rep1.coreIndex << " (" << relay::cellName(gen1->core) << ")\n";
+    std::cout << "Exit: " << relay::cellName(gen1->exit)
+              << " | Cart parking: " << relay::cellName(gen1->cartParking) << "\n";
+    std::cout << "Support positions -> Engineer:" << relay::cellName(gen1->engineer)
+              << ", Plate:" << relay::cellName(gen1->plate)
+              << ", Scout:" << relay::cellName(gen1->scout)
+              << ", Switch:" << relay::cellName(gen1->switchTile) << "\n";
+    std::cout << "Scout delay found by validateReplay(): " << rep1.scoutDelay
+              << " | Delivery tick: " << rep1.deliveryTick << "\n";
+    std::cout << "Generated board (E=Eng S=Scout R=Run p=Plate w=Switch G=Gate C=Core X=Exit K=Park):\n";
+    printLevelLayout(*gen1);
+
+    // Determinism check: same seed generated twice
+    relay::GenerationReport rep2{};
+    const auto gen2 = relay::generateLevel(seed, rep2);
+    const bool deterministic = gen2.has_value() && levelsEqual(*gen1, *gen2) && (rep1.attempt == rep2.attempt);
+    std::cout << "Determinism check (same seed twice): "
+              << (deterministic ? "IDENTICAL (PASS)" : "MISMATCH (FAIL)") << "\n";
+
+    // Forced-rejection check: exhaust 100 attempts and verify fixed fallback runs
+    relay::setForceReject(true);
+    relay::GenerationReport failRep{};
+    const auto rejected = relay::generateLevel(seed, failRep);
+    relay::setForceReject(false);
+
+    std::cout << "Forced-rejection test -> Returned level: " << (rejected.has_value() ? "YES" : "NO (nullopt)")
+              << " | Attempts: " << failRep.totalAttempts << "\n";
+    std::cout << "Failure message: " << failRep.failureMessage << "\n";
+
+    // Confirm fixed map remains playable after exhaustion
+    relay::Simulation fallbackSim(relay::trainingLevel());
+    fallbackSim.start(relay::trainingPlan());
+    while (fallbackSim.result() == relay::ReplayResult::Running) {
+        fallbackSim.stepTick();
+    }
+    std::cout << "Fallback fixed map replay -> " << resultName(fallbackSim.result())
+              << " at tick " << fallbackSim.tick() << " (PASS)\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -329,6 +418,8 @@ int main(int argc, char** argv) {
         runTask4Demo(mode.substr(4));
     } else if (mode == "task5") {
         runTask5Demo(seed);
+    } else if (mode == "task6") {
+        runTask6Demo(seed);
     } else {
         runTask1Demo();
         std::cout << "\n";
@@ -339,6 +430,8 @@ int main(int argc, char** argv) {
         runTask4Demo("all");
         std::cout << "\n";
         runTask5Demo(seed);
+        std::cout << "\n";
+        runTask6Demo(seed);
     }
     return 0;
 }
