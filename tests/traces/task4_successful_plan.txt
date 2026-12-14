@@ -1,0 +1,10 @@
+=== Task 4.1: Successful Plan ===
+Plans:
+  Engineer: B2 -> Wait -> Wait -> A2
+  Scout:    B4
+  Runner:   B3 -> C3 -> D3 -> E3
+  Tick 1 | Cmds[E:Move(B2) S:Move(B4) R:Move(B3)] | Pos[E:B2 S:B4 R:B3 Cart:E4(frozen)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 2 | Cmds[E:Wait S:Empty R:Move(C3)] | Pos[E:B2 S:B4 R:C3 Cart:E4(frozen)] | Gate:Open | Core:D3 | Blocked:none | Result:Running
+  Tick 3 | Cmds[E:Wait S:Empty R:Move(D3)] | Pos[E:B2 S:B4 R:D3 Cart:E4(frozen)] | Gate:Open | Core:Carried | Blocked:none | Result:Running
+  Tick 4 | Cmds[E:Move(A2) S:Empty R:Move(E3)] | Pos[E:A2 S:B4 R:E3 Cart:E4(frozen)] | Gate:Closed | Core:Carried | Blocked:none | Result:Delivered
+Final Result: Delivered at tick 4
