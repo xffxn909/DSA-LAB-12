@@ -114,11 +114,59 @@ std::optional<std::vector<Cell>> findPath(
 Planner::Planner() : level_(trainingLevel()) {}
 Planner::Planner(const Level& level) : level_(level) {}
 void Planner::setLevel(const Level& level) { level_ = level; clearAll(); }
-bool Planner::appendRoute(Robot, Cell) { return false; }
-void Planner::appendWait(Robot) {}
-void Planner::clearPlan(Robot) {}
+
+// Appends a BFS route from the robot's last planned endpoint to `dest`.
+// Rejects invalid/unreachable targets without modifying the existing plan.
+bool Planner::appendRoute(Robot robot, Cell dest) {
+    if (!inBounds(level_, dest)) {
+        lastError_ = cellName(dest) + " is out of bounds";
+        return false;
+    }
+    if (isWall(level_, dest)) {
+        lastError_ = cellName(dest) + " is a wall";
+        return false;
+    }
+
+    const Cell origin = plannedEnd(robot);
+    const std::optional<std::vector<Cell>> route = findPath(level_, origin, dest);
+    if (!route.has_value()) {
+        lastError_ = cellName(dest) + " is unreachable from " + cellName(origin);
+        return false;
+    }
+
+    // Empty route means origin == dest: adds zero moves and succeeds cleanly.
+    std::vector<Plans::Command>& targetList = listFor(robot);
+    for (const Cell step : *route) {
+        targetList.push_back(step);
+    }
+    lastError_.clear();
+    return true;
+}
+
+// Appends a one-tick Wait (std::nullopt) without changing plannedEnd().
+void Planner::appendWait(Robot robot) {
+    listFor(robot).push_back(std::nullopt);
+    lastError_.clear();
+}
+
+// Clears only the specified robot's editable command list.
+void Planner::clearPlan(Robot robot) {
+    listFor(robot).clear();
+    lastError_.clear();
+}
+
 void Planner::clearAll() { plans_ = {}; lastError_.clear(); }
-Cell Planner::plannedEnd(Robot robot) const { return startFor(robot); }
+
+// Returns the last Move destination in the robot's list, or its start cell if none.
+Cell Planner::plannedEnd(Robot robot) const {
+    const std::vector<Plans::Command>& cmds = listFor(robot);
+    for (auto it = cmds.rbegin(); it != cmds.rend(); ++it) {
+        if (it->has_value()) {
+            return **it;
+        }
+    }
+    return startFor(robot);
+}
 std::vector<Plans::Command>& Planner::listFor(Robot robot) {
     switch (robot) {
     case Robot::Engineer: return plans_.engineer;
@@ -146,7 +194,21 @@ Cell Planner::startFor(Robot robot) const {
 
 Simulation::Simulation(const Level& level) : initialLevel_(level) { reset(); }
 void Simulation::setLevel(const Level& level) { initialLevel_ = level; reset(); }
-void Simulation::start(const Plans&) { reset(); }
+
+// Copies the three editable command lists into FIFO queues at the start of a run.
+void Simulation::start(const Plans& plans) {
+    reset();
+    for (const auto& cmd : plans.engineer) {
+        engineerQueue_.push(cmd);
+    }
+    for (const auto& cmd : plans.scout) {
+        scoutQueue_.push(cmd);
+    }
+    for (const auto& cmd : plans.runner) {
+        runnerQueue_.push(cmd);
+    }
+}
+
 ReplayResult Simulation::stepTick() { return result_; }
 void Simulation::reset() {
     tick_ = 0;
@@ -172,7 +234,13 @@ Cell Simulation::position(Robot robot) const {
     }
     return runnerPos_;
 }
-std::optional<Plans::Command> Simulation::nextCommand(Robot) const { return std::nullopt; }
+std::optional<Plans::Command> Simulation::nextCommand(Robot robot) const {
+    const std::queue<Plans::Command>& q = queueFor(robot);
+    if (q.empty()) {
+        return std::nullopt;
+    }
+    return q.front();
+}
 std::string Simulation::formatTickSummary() const { return ""; }
 std::queue<Plans::Command>& Simulation::queueFor(Robot robot) {
     switch (robot) {
